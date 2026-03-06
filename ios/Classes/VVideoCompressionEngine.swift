@@ -437,11 +437,33 @@ class VVideoCompressionEngine {
         videoComposition.instructions = [instruction]
         exportSession.videoComposition = videoComposition
         
-        if let trimStartMs = config.advanced?.trimStartMs, let trimEndMs = config.advanced?.trimEndMs {
-            let startTime = CMTime(seconds: Double(trimStartMs) / 1000.0, preferredTimescale: 600)
-            let endTime = CMTime(seconds: Double(trimEndMs) / 1000.0, preferredTimescale: 600)
-            exportSession.timeRange = CMTimeRange(start: startTime, duration: CMTimeSubtract(endTime, startTime))
-            Self.logger.debug("Applied trimming")
+        if config.advanced?.trimStartMs != nil || config.advanced?.trimEndMs != nil {
+            let startMs = config.advanced?.trimStartMs ?? 0
+            let startTime = CMTime(seconds: Double(startMs) / 1000.0, preferredTimescale: 600)
+
+            let requestedEndTime: CMTime
+            if let trimEndMs = config.advanced?.trimEndMs {
+                requestedEndTime = CMTime(seconds: Double(trimEndMs) / 1000.0, preferredTimescale: 600)
+            } else {
+                requestedEndTime = assetDuration
+            }
+
+            let clampedEndTime = CMTimeMinimum(requestedEndTime, assetDuration)
+            let duration = CMTimeSubtract(clampedEndTime, startTime)
+
+            if CMTimeCompare(duration, .zero) > 0 {
+                exportSession.timeRange = CMTimeRange(start: startTime, duration: duration)
+                Self.logger.debug("Applied trimming (partial-null supported)")
+            } else {
+                Self.logger.error("Invalid trim range after clamp. start=\(startTime.seconds), end=\(clampedEndTime.seconds), assetDuration=\(assetDuration.seconds)")
+                throw NSError(
+                    domain: "VVideoCompressionEngine",
+                    code: -1004,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "Invalid trim range after clamp"
+                    ]
+                )
+            }
         }
         
         Self.logger.debug("Composition applied successfully")
