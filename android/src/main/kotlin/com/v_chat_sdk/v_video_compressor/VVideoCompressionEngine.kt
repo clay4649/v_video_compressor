@@ -627,6 +627,19 @@ class VVideoCompressionEngine(private val context: Context) {
             VVideoCompressQuality.ULTRA_LOW -> VVideoCompressQuality.ULTRA_LOW
         }
     }
+
+    /**
+     * Checks if the config requires advanced composition (trimming, rotation, audio removal, etc.)
+     * When advanced composition is applied, the "use original" fallback should be skipped
+     * because the output has been intentionally modified.
+     */
+    private fun needsAdvancedComposition(config: VVideoCompressionConfig): Boolean {
+        val advanced = config.advanced ?: return false
+        return advanced.rotation != null || advanced.brightness != null ||
+               advanced.trimStartMs != null || advanced.trimEndMs != null ||
+               advanced.removeAudio == true || advanced.customWidth != null ||
+               advanced.customHeight != null || advanced.autoCorrectOrientation == true
+    }
     
     /**
      * 4K FIX: Enhanced error detection for codec capacity and 4K-specific issues
@@ -961,9 +974,11 @@ class VVideoCompressionEngine(private val context: Context) {
                         val compressionRatio = compressedSizeBytes.toFloat() / originalSizeBytes
 
                         // Issue #7 fix: Only use original if no trimming/composition was applied
+                        // BUT skip this if we're trimming or have advanced composition (original would be wrong)
                         val hasTrimming = config.advanced?.trimStartMs != null && config.advanced?.trimEndMs != null
+                        val hasComposition = needsAdvancedComposition(config)
 
-                        val finalFile = if (!hasTrimming && compressionRatio >= 0.95f) {
+                        val finalFile = if (!hasTrimming && !hasComposition && compressionRatio >= 0.95f) {
                             println("Issue #7: Compressed file (${compressedSizeBytes}B) is too close to original (${originalSizeBytes}B). Using original.")
                             try {
                                 outputFile.delete()
